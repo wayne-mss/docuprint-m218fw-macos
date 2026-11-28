@@ -1,0 +1,41 @@
+#!/bin/sh
+# CUPS filter: PDF -> HBPL2 for Fuji Xerox DocuPrint M218fw
+#
+# cupsd calls filters as:
+#   filter job user title copies options [file]
+#
+# This filter renders the PDF to a 600 dpi 1-bit bitmap sized for the
+# selected paper, then encodes it into the HBPL2 stream the printer speaks.
+
+BASE="/Library/Printers/M218fw"
+
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/m218.XXXXXX") || exit 1
+trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+
+if [ -n "$6" ] && [ "$6" != "-" ] && [ -f "$6" ]; then
+    IN="$6"
+else
+    IN="$TMP/input.pdf"
+    cat > "$IN"
+fi
+
+# Parse paper size from CUPS options (argument 5), e.g. "media=A4 fit-to-page".
+# Map to the 600 dpi raster dimensions and the HBPL2 paper code (-p).
+PAPER=$(printf '%s\n' "$5" | tr ' ' '\n' | sed -n 's/^media=//p' | head -1)
+case "$PAPER" in
+    A4|a4|iso_a4_210x297mm|iso_a4)      TW=4961; TH=7016; P=1 ;;
+    A5|a5|iso_a5_148x210mm)              TW=3508; TH=4961; P=3 ;;
+    B5|b5|iso_b5_176x250mm)              TW=4163; TH=5906; P=2 ;;
+    Legal|legal)                         TW=5100; TH=8400; P=7 ;;
+    Executive|executive)                 TW=4350; TH=6300; P=5 ;;
+    Letter|letter|na_letter_8.5x11in)    TW=5100; TH=6600; P=4 ;;
+    *) TW=4961; TH=7016; P=1 ;;   # default to A4
+esac
+
+"$BASE/render_pdf" "$IN" "$TMP/page.pbm" 600 600 "$TW" "$TH" >/dev/null 2>"$TMP/render.log" || {
+    cat "$TMP/render.log" >&2
+    exit 1
+}
+
+"$BASE/foo2hbpl2" -r600x600 -g${TW}x${TH} -p$P -m1 < "$TMP/page.pbm"
+exit $?

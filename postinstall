@@ -1,0 +1,32 @@
+#!/bin/sh
+# postinstall: register the M218fw print queue after the pkg installs files.
+set -e
+
+PPD="/Library/Printers/PPDs/Contents/Resources/Fuji_Xerox-DocuPrint_M218fw.ppd"
+PRINTER="M218fw"
+
+# Find the printer on the local network via Bonjour, fall back to common names.
+# Override by exporting M218FW_URI, e.g. socket://192.168.1.50:9100
+URI="$M218FW_URI"
+
+if [ -z "$URI" ]; then
+    for name in FX6BE845.local M218FW.local M218fw.local; do
+        if ping -c 1 -t 2 "$name" >/dev/null 2>&1; then
+            URI="socket://$name:9100"
+            break
+        fi
+    done
+fi
+
+if [ -z "$URI" ]; then
+    echo "WARNING: could not auto-detect the printer on the network."
+    echo "Files are installed. After connecting the printer, run:"
+    echo "  sudo lpadmin -p $PRINTER -E -v socket://<PRINTER_IP>:9100 -P $PPD"
+    exit 0
+fi
+
+/usr/sbin/lpadmin -x "$PRINTER" 2>/dev/null || true
+/usr/sbin/lpadmin -p "$PRINTER" -E -v "$URI" -P "$PPD" || true
+
+echo "DocuPrint M218fw driver installed. Queue: $PRINTER ($URI)"
+exit 0
